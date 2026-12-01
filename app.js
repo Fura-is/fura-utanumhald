@@ -220,6 +220,9 @@ const MALMAR_CAR_EFNIS_MAPPING = {
   "j vélar ehf":                "J-vélar",
   "afl bílaþjónusta ehf.":      "AFL bílaþjónustan",
   "afl bílaþjónustan":          "AFL bílaþjónustan",
+  "bílar og varahlutir ehf":    "Bílar og varahlutir ehf",
+  "bílar og varahlutir ehf.":   "Bílar og varahlutir ehf",
+  "bílar og varahlutir":        "Bílar og varahlutir ehf",
 };
 
 // Flutningsaðili → bakki (notaður SÍÐAST, bara fyrir annað en 1. Bíll og þegar Efnis-matching klikkaði)
@@ -229,6 +232,9 @@ const MALMAR_FLUTN_MAPPING = {
   "kd flutningar ehf.":         "Kd Flutningar",
   "kd flutningar ehf":          "Kd Flutningar",
   "kd flutningar":              "Kd Flutningar",
+  "bílar og varahlutir ehf":    "Bílar og varahlutir ehf",
+  "bílar og varahlutir ehf.":   "Bílar og varahlutir ehf",
+  "bílar og varahlutir":        "Bílar og varahlutir ehf",
 };
 
 // Fast listi af bakka-röðum (í þeirri röð sem þeir eiga að birtast í xlsx)
@@ -236,7 +242,7 @@ const MALMAR_BUCKETS = [
   "Fura ehf.", "Fura ehf. - AK.", "Ísl.Gámafélagið ehf.", "Terra", "Sorpa bs. ",
   "Sorpsamlag Strandasýslu", "Krókur", "Vaka", "Bílaflutningar",
   "Bílar og varahlutir",  // section header, no values
-  "AFL bílaþjónustan", "Aðalpartasalan", "J-vélar",
+  "AFL bílaþjónustan", "Aðalpartasalan", "J-vélar", "Bílar og varahlutir ehf",
   "Kd Flutningar", "Geymslusvæðið", "Hrunamannahr/Flúðir",
   "Hornafjörður", "Málmar og partar / Ísafjörður",
   "Djúpivogur", "Seyðisfjörður", "Borgarfjörður Eystri",
