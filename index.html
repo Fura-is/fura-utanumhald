@@ -61,6 +61,7 @@
 
     <div id="download-area" class="download-area hidden">
       <button id="btn-download" class="primary-btn">Hlaða niður xlsx</button>
+      <button id="btn-review" class="secondary-btn hidden">Yfirfara flokkun</button>
       <button id="btn-copy-summary" class="secondary-btn">Afrita yfirlit</button>
     </div>
   </section>
@@ -75,6 +76,22 @@
   </section>
 
 </main>
+
+<div id="review-modal" class="modal hidden">
+  <div class="modal-card review-card">
+    <div class="modal-header">
+      <h2>Yfirferð — smelltu á bakka til að færa færslu</h2>
+      <div class="review-header-actions">
+        <input type="search" id="review-search" placeholder="Leita (fyrirtæki, efnislýsing…)" />
+        <button class="icon-only-btn" id="btn-close-review" title="Loka">✕</button>
+      </div>
+    </div>
+    <div class="modal-body review-body">
+      <div id="review-summary" class="review-summary"></div>
+      <div id="review-table-wrap" class="review-table-wrap"></div>
+    </div>
+  </div>
+</div>
 
 <div id="settings-modal" class="modal hidden">
   <div class="modal-card">

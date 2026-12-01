@@ -415,7 +415,13 @@ const el = {
   chatChoices: document.getElementById("chat-choices"),
   downloadArea: document.getElementById("download-area"),
   btnDownload: document.getElementById("btn-download"),
+  btnReview: document.getElementById("btn-review"),
   btnCopySummary: document.getElementById("btn-copy-summary"),
+  reviewModal: document.getElementById("review-modal"),
+  btnCloseReview: document.getElementById("btn-close-review"),
+  reviewSearch: document.getElementById("review-search"),
+  reviewSummary: document.getElementById("review-summary"),
+  reviewTableWrap: document.getElementById("review-table-wrap"),
   btnSettings: document.getElementById("btn-settings"),
   btnReset: document.getElementById("btn-reset"),
   settingsModal: document.getElementById("settings-modal"),
@@ -685,12 +691,25 @@ function finishMalmarPipeline() {
   const excluded = state.excludedIndices;
   const rowsFiltered = state.rows.filter((_, i) => !excluded.has(i));
   const { classified: cRows } = classifyMalmarRows(rowsFiltered, overrides);
+  // Apply per-row bakki overrides from the review modal (keyed by stable row id)
+  const rowOverrides = state.malmarRowBucketOverrides || {};
+  for (const cls of cRows) {
+    const rid = malmarRowId(cls);
+    if (rowOverrides[rid]) cls.bucket = rowOverrides[rid];
+  }
   const buckets = groupMalmarBuckets(cRows);
   state.classified.malmar.buckets = buckets;
   state.classified.malmar.classified = cRows;
   renderMalmarPreview(buckets);
-  botSay(`Flokkun tilbúin. Ýttu á <b>Hlaða niður xlsx</b>.`);
+  botSay(`Flokkun tilbúin. Ýttu á <b>Yfirfara flokkun</b> til að sjá hverja færslu, eða <b>Hlaða niður xlsx</b>.`);
   el.downloadArea.classList.remove("hidden");
+  if (state.material === "malmar") el.btnReview.classList.remove("hidden");
+  else el.btnReview.classList.add("hidden");
+}
+
+function malmarRowId(cls) {
+  const d = cls.dags instanceof Date ? cls.dags.getTime() : Number(cls.dags) || 0;
+  return `${cls.faersla || ""}|${d}|${cls.thyngd || 0}|${cls.lysing || ""}`;
 }
 
 function einkaBucketName() {
@@ -1361,6 +1380,160 @@ async function buildMalmarOutput() {
 
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+// ============================================================
+// Interactive review modal — level-2 yfirferð in the browser.
+// Rows grouped by bakki, color-coded, click bakki pill to reassign.
+// ============================================================
+const BUCKET_COLORS = [
+  "#4a9d6b", "#d4a94a", "#6b8ed4", "#b56ad8", "#d87a6a",
+  "#5bb8bd", "#d8b36a", "#9ec85a", "#ca6ab5", "#6ac9a8",
+  "#e18f58", "#8c8cf0", "#f08cc8", "#bfbf5e", "#7adcc7",
+  "#f0a67a", "#a5d483", "#c99af3", "#5fb0e8", "#d4d47a",
+  "#a07cd4", "#7cd4a0", "#d47ca0",
+];
+function bucketColor(name) {
+  // Stable color per bucket name
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return BUCKET_COLORS[h % BUCKET_COLORS.length];
+}
+
+function openMalmarReview() {
+  if (state.material !== "malmar") return;
+  if (!state.classified?.malmar?.classified) return;
+  el.reviewModal.classList.remove("hidden");
+  renderReviewTable();
+}
+function closeMalmarReview() {
+  el.reviewModal.classList.add("hidden");
+  // Make sure final output reflects latest overrides
+  finishMalmarPipeline();
+}
+
+function renderReviewTable() {
+  const cls = state.classified.malmar.classified;
+  const q = (el.reviewSearch.value || "").toLowerCase().trim();
+  const filtered = q
+    ? cls.filter(r =>
+        (r.efnis || "").toLowerCase().includes(q) ||
+        (r.flutn || "").toLowerCase().includes(q) ||
+        (r.lysing || "").toLowerCase().includes(q) ||
+        (r.bucket || "").toLowerCase().includes(q))
+    : cls;
+
+  // Group by bucket in MALMAR_BUCKETS order
+  const perBucket = {};
+  for (const b of MALMAR_BUCKETS) perBucket[b] = [];
+  for (const r of filtered) {
+    const b = perBucket[r.bucket] ? r.bucket : "Ýmsir";
+    perBucket[b].push(r);
+  }
+  for (const b in perBucket) perBucket[b].sort((a, b2) => a.dags - b2.dags);
+
+  // Summary bar
+  const totalKg = cls.reduce((s, r) => s + (r.thyngd || 0), 0);
+  const ymsirKg = (perBucket["Ýmsir"] || cls.filter(r => r.bucket === "Ýmsir"))
+    .reduce((s, r) => s + (r.thyngd || 0), 0);
+  const overrideCount = Object.keys(state.malmarRowBucketOverrides || {}).length;
+  el.reviewSummary.innerHTML = `
+    <span><b>${cls.length}</b> færslur</span>
+    <span>Samtals <b>${fmt(totalKg)} kg</b></span>
+    <span>Ýmsir: <b>${fmt(ymsirKg)} kg</b></span>
+    <span>Breytt: <b>${overrideCount}</b> færslur</span>
+  `;
+
+  const parts = [`<table class="review-table"><thead><tr>
+    <th>Dags</th><th>Efniseigandi</th><th>Flutningsaðili</th>
+    <th>Efnislýsing</th><th class="v">Kg</th><th class="v">Fj.</th><th>Dálkur</th><th>Bakki</th>
+  </tr></thead><tbody>`];
+
+  for (const bname of MALMAR_BUCKETS) {
+    if (bname === "Bílar og varahlutir") continue; // pure section header
+    const rows = perBucket[bname];
+    if (!rows || rows.length === 0) continue;
+    const color = bucketColor(bname);
+    const sum = rows.reduce((s, r) => s + (r.thyngd || 0), 0);
+    parts.push(`<tr class="bucket-head"><td colspan="8">
+      <span class="bucket-dot" style="background:${color}"></span>${bname}
+      <span class="bucket-count">${rows.length} færslur · ${fmt(sum)} kg</span>
+    </td></tr>`);
+    for (const r of rows) {
+      const rid = malmarRowId(r);
+      const isWarn = bname === "Ýmsir" || r.defaultedToJ;
+      const dt = r.dags instanceof Date ? r.dags : new Date(r.dags);
+      const dags = `${String(dt.getDate()).padStart(2,"0")}.${String(dt.getMonth()+1).padStart(2,"0")} ${String(dt.getHours()).padStart(2,"0")}:${String(dt.getMinutes()).padStart(2,"0")}`;
+      parts.push(`<tr class="data-row${isWarn ? " warn" : ""}" data-rid="${escapeAttr(rid)}">
+        <td>${escapeHTML(dags)}</td>
+        <td>${escapeHTML(r.efnis || "")}</td>
+        <td>${escapeHTML(r.flutn || "")}</td>
+        <td>${escapeHTML(r.lysing || "")}</td>
+        <td class="v">${fmt(r.thyngd || 0)}</td>
+        <td class="v">${r.fjoldi || 1}</td>
+        <td>${r.column || ""}</td>
+        <td><span class="bucket-pill${isWarn ? " warn" : ""}" data-rid="${escapeAttr(rid)}">
+          <span class="bucket-dot" style="background:${color}"></span>${escapeHTML(bname)}
+        </span></td>
+      </tr>`);
+    }
+  }
+  parts.push(`</tbody></table>`);
+  el.reviewTableWrap.innerHTML = parts.join("");
+
+  // Wire pill clicks
+  el.reviewTableWrap.querySelectorAll(".bucket-pill").forEach(pill => {
+    pill.addEventListener("click", ev => openBucketPicker(ev, pill.dataset.rid));
+  });
+}
+
+function openBucketPicker(ev, rid) {
+  ev.stopPropagation();
+  closeBucketPicker();
+  const pill = ev.currentTarget;
+  const cls = state.classified.malmar.classified.find(r => malmarRowId(r) === rid);
+  if (!cls) return;
+  const picker = document.createElement("div");
+  picker.className = "bucket-picker";
+  const rect = pill.getBoundingClientRect();
+  picker.style.top = `${rect.bottom + 4}px`;
+  picker.style.left = `${rect.left}px`;
+  const html = MALMAR_BUCKETS
+    .filter(b => b !== "Bílar og varahlutir")
+    .map(b => `<button data-bucket="${escapeAttr(b)}"${b === cls.bucket ? ' class="active"' : ""}>
+      <span class="bucket-dot" style="background:${bucketColor(b)}"></span>${escapeHTML(b)}
+    </button>`).join("");
+  picker.innerHTML = html;
+  document.body.appendChild(picker);
+  picker.querySelectorAll("button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const newBucket = btn.dataset.bucket;
+      if (newBucket !== cls.bucket) {
+        state.malmarRowBucketOverrides = state.malmarRowBucketOverrides || {};
+        state.malmarRowBucketOverrides[rid] = newBucket;
+        cls.bucket = newBucket;
+        // Rebuild buckets so totals/preview reflect the change
+        const buckets = groupMalmarBuckets(state.classified.malmar.classified);
+        state.classified.malmar.buckets = buckets;
+        renderMalmarPreview(buckets);
+        renderReviewTable();
+      }
+      closeBucketPicker();
+    });
+  });
+  setTimeout(() => {
+    document.addEventListener("click", closeBucketPicker, { once: true });
+  }, 0);
+}
+function closeBucketPicker() {
+  document.querySelectorAll(".bucket-picker").forEach(p => p.remove());
+}
+
+function escapeHTML(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+function escapeAttr(s) {
+  return escapeHTML(s);
 }
 
 // Level-2 audit file — STARK Færslusaga style flat log, grouped by bakki.
@@ -2110,9 +2283,11 @@ function resetAll() {
   state.pendingQuestions = [];
   state.excludedIndices = new Set();
   state.unknownDecisions = {};
+  state.malmarRowBucketOverrides = {};
   el.fileStatus.classList.add("hidden");
   el.bucketsPreview.classList.add("hidden");
   el.downloadArea.classList.add("hidden");
+  el.btnReview.classList.add("hidden");
   el.dropZone.classList.remove("loaded");
   el.chatMessages.innerHTML = "";
   const cfg = activeConfig();
@@ -2153,6 +2328,10 @@ el.btnReset.addEventListener("click", resetAll);
 el.btnSettings.addEventListener("click", openSettings);
 el.btnCloseSettings.addEventListener("click", closeSettings);
 el.settingsModal.addEventListener("click", e => { if (e.target === el.settingsModal) closeSettings(); });
+el.btnReview.addEventListener("click", openMalmarReview);
+el.btnCloseReview.addEventListener("click", closeMalmarReview);
+el.reviewModal.addEventListener("click", e => { if (e.target === el.reviewModal) closeMalmarReview(); });
+el.reviewSearch.addEventListener("input", renderReviewTable);
 el.btnAddMapping.addEventListener("click", () => {
   const tbody = el.mappingTable.querySelector("tbody");
   const tr = document.createElement("tr");
