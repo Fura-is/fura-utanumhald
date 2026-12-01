@@ -1363,6 +1363,205 @@ async function buildMalmarOutput() {
   return new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 
+// Level-2 audit file — STARK Færslusaga style flat log, grouped by bakki.
+// Separate xlsx so operators can scroll/filter/sort and verify every row.
+async function buildMalmarAuditOutput() {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "Fura — Málmar Flokkun";
+  wb.created = new Date();
+
+  const monthName = MONTH_NAMES[state.month - 1];
+  const monthNice = monthName.charAt(0) + monthName.slice(1).toLowerCase();
+  const ws = wb.addWorksheet("Flokkun", { views: [{ state: "frozen", ySplit: 4, showGridLines: false }] });
+
+  const COL = {
+    headerFill: "FF305496",   // dark blue (matches master)
+    headerFont: "FFFFFFFF",
+    sectionFill: "FFDCE6F1",  // light blue bucket header
+    subtotalFill: "FFEDF2F8", // very light
+    warnFill: "FFFCE4A6",     // amber for warn rows (Ýmsir, defaulted)
+    excludedFill: "FFE8E8E8", // gray for excluded
+    zebra: "FFF7F9FB",
+  };
+
+  ws.getColumn(1).width = 11;   // Dags
+  ws.getColumn(2).width = 7;    // Tími
+  ws.getColumn(3).width = 30;   // Efniseigandi
+  ws.getColumn(4).width = 30;   // Flutningsaðili
+  ws.getColumn(5).width = 24;   // Efnislýsing
+  ws.getColumn(6).width = 11;   // Kg
+  ws.getColumn(7).width = 7;    // Fjöldi
+  ws.getColumn(8).width = 7;    // Dálkur
+  ws.getColumn(9).width = 34;   // Ástæða flokkunar
+
+  // Row 1 — title
+  const t1 = ws.getCell("A1");
+  t1.value = `Flokkun — ${monthName} ${state.year}`;
+  t1.font = { name: "Calibri", size: 13, bold: true };
+  ws.mergeCells("A1:I1");
+
+  // Row 2 — subtitle
+  const t2 = ws.getCell("A2");
+  t2.value = "Yfirferð: hvert hver einasta færsla úr Yfirlitinu lenti. Appelsínugular raðir = þurfa skoðun.";
+  t2.font = { name: "Calibri", size: 10, italic: true, color: { argb: "FF666666" } };
+  ws.mergeCells("A2:I2");
+
+  // Row 4 — column headers (row 3 blank)
+  const headers = ["Dags", "Tími", "Efniseigandi", "Flutningsaðili", "Efnislýsing", "Kg", "Fjöldi", "Dálkur", "Ástæða flokkunar"];
+  const headerRow = ws.getRow(4);
+  headers.forEach((h, i) => {
+    const c = headerRow.getCell(i + 1);
+    c.value = h;
+    c.font = { name: "Calibri", size: 11, bold: true, color: { argb: COL.headerFont } };
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COL.headerFill } };
+    c.alignment = { horizontal: "left", vertical: "center" };
+    c.border = styleBorder("thin");
+  });
+  headerRow.height = 22;
+
+  // Build reason string for a classified row
+  function reasonFor(row, cls) {
+    const efnisKey = normKey(row.efnis);
+    const flutnKey = normKey(row.flutn);
+    const lysingKey = normKey(row.lysing);
+    const parts = [];
+    if (cls.defaultedToJ) parts.push("Efnislýsing óþekkt → Annað brotajárn");
+    if (MALMAR_EFNIS_MAPPING[efnisKey] === cls.bucket) parts.push("Efniseigandi matcha");
+    else if (cls.column === "E" && MALMAR_CAR_EFNIS_MAPPING[efnisKey] === cls.bucket) parts.push("1. Bíll → Efniseigandi");
+    else if (MALMAR_FLUTN_MAPPING[flutnKey] === cls.bucket) parts.push("Flutningsaðili matcha");
+    else if (cls.bucket === "Ýmsir") parts.push("Ekki matcha → Ýmsir");
+    return parts.join(" · ") || "—";
+  }
+
+  // Group rows by bucket in MALMAR_BUCKETS order
+  const buckets = state.classified.malmar.buckets;
+  const classified = state.classified.malmar.classified;
+
+  // Classified rows per bucket, sorted by date within bucket
+  const perBucket = {};
+  for (const b of MALMAR_BUCKETS) perBucket[b] = [];
+  for (const cls of classified) {
+    const b = perBucket[cls.bucket] ? cls.bucket : "Ýmsir";
+    perBucket[b].push(cls);
+  }
+  for (const b in perBucket) {
+    perBucket[b].sort((a, b2) => a.dags - b2.dags);
+  }
+
+  // Write sections
+  let r = 5;
+  let zebraToggle = false;
+  for (const bname of MALMAR_BUCKETS) {
+    if (bname === "Bílar og varahlutir") {
+      // section divider
+      const dr = ws.getRow(r);
+      const dc = dr.getCell(1);
+      dc.value = bname;
+      dc.font = { name: "Calibri", size: 11, italic: true, bold: true, color: { argb: "FF305496" } };
+      ws.mergeCells(`A${r}:I${r}`);
+      r++;
+      continue;
+    }
+    const rows = perBucket[bname];
+    if (!rows || rows.length === 0) continue;
+    const bInfo = buckets[bname] || {};
+    const total = (bInfo.E||0)+(bInfo.F||0)+(bInfo.G||0)+(bInfo.H||0)+(bInfo.I||0)+(bInfo.J||0)+(bInfo.K||0);
+    const isWarnBucket = bname === "Ýmsir";
+
+    // bucket header row
+    const bhr = ws.getRow(r);
+    const bhc = bhr.getCell(1);
+    bhc.value = `${bname}   —   ${rows.length} færslur · ${fmt(total)} kg`;
+    bhc.font = { name: "Calibri", size: 11, bold: true, color: { argb: isWarnBucket ? "FF8A5A00" : "FF1F3864" } };
+    bhc.fill = { type: "pattern", pattern: "solid", fgColor: { argb: isWarnBucket ? COL.warnFill : COL.sectionFill } };
+    bhc.alignment = { vertical: "center" };
+    ws.mergeCells(`A${r}:I${r}`);
+    // paint merged span
+    for (let i = 2; i <= 9; i++) {
+      bhr.getCell(i).fill = { type: "pattern", pattern: "solid", fgColor: { argb: isWarnBucket ? COL.warnFill : COL.sectionFill } };
+    }
+    bhr.height = 20;
+    r++;
+    zebraToggle = false;
+
+    for (const cls of rows) {
+      const warn = isWarnBucket || cls.defaultedToJ;
+      const dr = ws.getRow(r);
+      const dt = cls.dags instanceof Date ? cls.dags : new Date(cls.dags);
+      const dags = dt.toISOString().slice(0, 10);
+      const timi = dt.toTimeString().slice(0, 5);
+      const vals = [
+        dags, timi,
+        cls.efnis || "",
+        cls.flutn || "",
+        cls.lysing || "",
+        cls.thyngd || 0,
+        cls.fjoldi || 1,
+        cls.column || "",
+        reasonFor(cls, cls),
+      ];
+      vals.forEach((v, i) => {
+        const c = dr.getCell(i + 1);
+        c.value = v;
+        c.font = { name: "Calibri", size: 10 };
+        if (i === 5) c.numFmt = "#,##0";
+        if (warn) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COL.warnFill } };
+        else if (zebraToggle) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COL.zebra } };
+      });
+      zebraToggle = !zebraToggle;
+      r++;
+    }
+    r++; // blank row between buckets
+  }
+
+  // Excluded section — rows that were filtered out (dekk, timbur, útflutningur, -út)
+  const excludedRows = state.rows.filter(row => {
+    const lysingKey = normKey(row.lysing);
+    if (!lysingKey) return false;
+    return MALMAR_EFNIS_EXCLUDE.has(lysingKey);
+  });
+  if (excludedRows.length) {
+    const ehr = ws.getRow(r);
+    const ehc = ehr.getCell(1);
+    ehc.value = `Síað út (ekki málmar)   —   ${excludedRows.length} færslur`;
+    ehc.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF555555" } };
+    ehc.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COL.excludedFill } };
+    ehc.alignment = { vertical: "center" };
+    ws.mergeCells(`A${r}:I${r}`);
+    for (let i = 2; i <= 9; i++) {
+      ehr.getCell(i).fill = { type: "pattern", pattern: "solid", fgColor: { argb: COL.excludedFill } };
+    }
+    ehr.height = 20;
+    r++;
+    const sortedEx = excludedRows.slice().sort((a, b) => a.dags - b.dags);
+    for (const row of sortedEx) {
+      const dr = ws.getRow(r);
+      const dt = row.dags instanceof Date ? row.dags : new Date(row.dags);
+      const vals = [
+        dt.toISOString().slice(0, 10),
+        dt.toTimeString().slice(0, 5),
+        row.efnis || "",
+        row.flutn || "",
+        row.lysing || "",
+        row.thyngd || 0,
+        row.fjoldi || 1,
+        "—",
+        "Síað út — ekki málmar",
+      ];
+      vals.forEach((v, i) => {
+        const c = dr.getCell(i + 1);
+        c.value = v;
+        c.font = { name: "Calibri", size: 10, color: { argb: "FF888888" } };
+        if (i === 5) c.numFmt = "#,##0";
+      });
+      r++;
+    }
+  }
+
+  const buf = await wb.xlsx.writeBuffer();
+  return new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
 async function buildDekkOutput() {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Fura — Hjólbarðar";
@@ -1808,11 +2007,7 @@ async function buildTimburOutput() {
   return new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 
-async function downloadOutput() {
-  const blob = await buildOutput();
-  const monthShort = MONTH_SHORT[state.month - 1];
-  const prefix = { dekk: "Hjolbardar", timbur: "Timbur", malmar: "Malmar" }[state.material] || "Fura";
-  const fname = `${prefix}_${monthShort}_${state.year}.xlsx`;
+function triggerBlobDownload(blob, fname) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1821,6 +2016,22 @@ async function downloadOutput() {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+async function downloadOutput() {
+  const blob = await buildOutput();
+  const monthShort = MONTH_SHORT[state.month - 1];
+  const prefix = { dekk: "Hjolbardar", timbur: "Timbur", malmar: "Malmar" }[state.material] || "Fura";
+  const fname = `${prefix}_${monthShort}_${state.year}.xlsx`;
+  triggerBlobDownload(blob, fname);
+
+  if (state.material === "malmar") {
+    const auditBlob = await buildMalmarAuditOutput();
+    const auditFname = `Malmar_Flokkun_${monthShort}_${state.year}.xlsx`;
+    triggerBlobDownload(auditBlob, auditFname);
+    botSay(`Náði í <code>${fname}</code> + <code>${auditFname}</code> (level-2 yfirferð).`);
+    return;
+  }
   botSay(`Náði í <code>${fname}</code>.`);
 }
 
