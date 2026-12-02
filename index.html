@@ -77,22 +77,27 @@
 
 </main>
 
-<div id="review-modal" class="modal hidden">
-  <div class="modal-card review-card">
-    <div class="modal-header">
-      <h2>Yfirferð — smelltu á bakka til að færa færslu</h2>
-      <div class="review-header-actions">
-        <button class="secondary-btn" id="btn-review-undo" disabled title="Afturkalla síðustu breytingu">↶ Afturkalla</button>
-        <input type="search" id="review-search" placeholder="Leita (fyrirtæki, efnislýsing…)" />
-        <button class="icon-only-btn" id="btn-close-review" title="Loka">✕</button>
-      </div>
+<div id="review-modal" class="review-screen hidden">
+  <header class="rv-topnav">
+    <button id="btn-close-review" class="rv-btn rv-back">← Loka</button>
+    <div class="rv-title">Yfirferð — Málmar <span id="review-month" class="rv-title-month"></span></div>
+    <div class="rv-topnav-actions">
+      <input type="search" id="review-search" placeholder="Leita…" />
+      <span id="review-count" class="rv-count"></span>
+      <button id="btn-review-undo" class="rv-btn rv-small" disabled title="Afturkalla síðustu breytingu (⌘Z)">↩ Afturkalla</button>
+      <button id="btn-review-toggle-all" class="rv-btn rv-small">Afvelja allt</button>
+      <button id="btn-review-download" class="rv-btn rv-primary">Hlaða niður xlsx</button>
     </div>
-    <div class="modal-body review-body">
-      <div id="review-summary" class="review-summary"></div>
-      <div id="review-table-wrap" class="review-table-wrap"></div>
-      <div id="review-actions" class="review-actions hidden"></div>
-    </div>
-  </div>
+  </header>
+  <main class="rv-body">
+    <div id="review-warnings" class="rv-warnings"></div>
+    <div id="review-table-wrap" class="rv-table-wrap"></div>
+  </main>
+  <div id="review-actions" class="rv-actions hidden"></div>
+  <footer class="rv-footer">
+    <span class="rv-footer-item">Ýmsir: <strong id="review-ymsir">0 kg</strong></span>
+    <span class="rv-footer-item">Samtals í samantekt: <strong id="review-grand">0 kg</strong></span>
+  </footer>
 </div>
 
 <div id="settings-modal" class="modal hidden">
