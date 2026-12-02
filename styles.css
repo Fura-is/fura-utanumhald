@@ -271,8 +271,20 @@ body { display: flex; flex-direction: column; }
 .review-table th.chk, .review-table td.chk { width: 28px; padding-right: 0; }
 .review-table td.co { cursor: pointer; }
 .review-table td.co:hover { color: var(--accent-hover); text-decoration: underline; text-underline-offset: 3px; }
-.review-table tr.data-row.selected { background: rgba(74, 157, 107, 0.18); }
-.review-table tr.data-row.selected.warn { background: rgba(74, 157, 107, 0.22); }
+.review-table tr.data-row.selected { background: rgba(74, 157, 107, 0.2); }
+.review-table tr.data-row.selected.warn { background: rgba(74, 157, 107, 0.24); }
+.review-table tr.data-row.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.review-table tr.data-row.excluded td { color: var(--text-dim); opacity: 0.5; }
+.review-table tr.data-row.excluded td.chk, .review-table tr.data-row.excluded td:last-child { opacity: 1; }
+.review-table .bucket-name { cursor: pointer; }
+.review-table .bucket-name:hover { color: var(--accent-hover); }
+.bucket-del {
+  float: right; background: transparent; border: 1px solid transparent; color: var(--text-dim);
+  width: 24px; height: 24px; border-radius: 4px; cursor: pointer; font-size: 13px; line-height: 1;
+}
+.bucket-del:hover { color: var(--error); border-color: var(--error); }
+#btn-review-undo { padding: 6px 12px; font-size: 13px; }
+#btn-review-undo:disabled { opacity: 0.4; cursor: default; }
 .review-table tr.data-row.deleted td { color: var(--text-dim); text-decoration: line-through; }
 .review-table tr.data-row.deleted td:last-child { text-decoration: none; }
 .review-table tr.deleted-head td { color: var(--error); }
