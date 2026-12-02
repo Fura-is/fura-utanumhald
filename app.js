@@ -422,6 +422,7 @@ const el = {
   reviewSearch: document.getElementById("review-search"),
   reviewSummary: document.getElementById("review-summary"),
   reviewTableWrap: document.getElementById("review-table-wrap"),
+  reviewActions: document.getElementById("review-actions"),
   btnSettings: document.getElementById("btn-settings"),
   btnReset: document.getElementById("btn-reset"),
   settingsModal: document.getElementById("settings-modal"),
@@ -685,22 +686,29 @@ function askNextMalmarQuestion() {
   }
 }
 
-function finishMalmarPipeline() {
-  // Re-classify with overrides + excluded rows
+function recomputeMalmar() {
   const overrides = state.malmarEfnisOverrides || {};
   const excluded = state.excludedIndices;
   const rowsFiltered = state.rows.filter((_, i) => !excluded.has(i));
-  const { classified: cRows } = classifyMalmarRows(rowsFiltered, overrides);
-  // Apply per-row bakki overrides from the review modal (keyed by stable row id)
+  const { classified: all } = classifyMalmarRows(rowsFiltered, overrides);
   const rowOverrides = state.malmarRowBucketOverrides || {};
-  for (const cls of cRows) {
+  const deleted = state.malmarDeleted || {};
+  const cRows = [];
+  const deletedRows = [];
+  for (const cls of all) {
     const rid = malmarRowId(cls);
     if (rowOverrides[rid]) cls.bucket = rowOverrides[rid];
+    (deleted[rid] ? deletedRows : cRows).push(cls);
   }
   const buckets = groupMalmarBuckets(cRows);
   state.classified.malmar.buckets = buckets;
   state.classified.malmar.classified = cRows;
+  state.classified.malmar.deleted = deletedRows;
   renderMalmarPreview(buckets);
+}
+
+function finishMalmarPipeline() {
+  recomputeMalmar();
   botSay(`Flokkun tilbúin. Ýttu á <b>Yfirfara flokkun</b> til að sjá hverja færslu, eða <b>Hlaða niður xlsx</b>.`);
   el.downloadArea.classList.remove("hidden");
   if (state.material === "malmar") el.btnReview.classList.remove("hidden");
@@ -708,8 +716,7 @@ function finishMalmarPipeline() {
 }
 
 function malmarRowId(cls) {
-  const d = cls.dags instanceof Date ? cls.dags.getTime() : Number(cls.dags) || 0;
-  return `${cls.faersla || ""}|${d}|${cls.thyngd || 0}|${cls.lysing || ""}`;
+  return String(cls.uid);
 }
 
 function einkaBucketName() {
@@ -843,6 +850,8 @@ async function handleFile(file) {
 
     // --- Málmar branch: specialized classifier + review questions ---
     if (state.material === "malmar") {
+      state.rows.forEach((r, i) => { r.uid = i; });
+      resetMalmarReviewState();
       const { classified: cRows, unmapped } = classifyMalmarRows(state.rows);
       state.classified = { malmar: { classified: cRows, unmapped } };
       state.perRow = state.rows.map(row => {
@@ -1366,14 +1375,17 @@ async function buildMalmarOutput() {
   rv.getColumn(8).width = 10;
   rv.getColumn(9).width = 12;
   rv.addRow(["Færsla","Dags","Bílnr","Efniseigandi","Flutningsaðili","Efnislýsing","Bakki","Dálkur","Þyngd (kg)"]).font = { bold: true };
+  const liveByUid = new Map(state.classified.malmar.classified.map(c => [c.uid, c]));
+  const deletedUids = new Set((state.classified.malmar.deleted || []).map(c => c.uid));
   for (const row of state.perRow) {
     const r2 = row.row;
-    const cls = row.classifiedMalmar;
+    const cls = liveByUid.get(r2.uid) || row.classifiedMalmar;
+    const bucket = deletedUids.has(r2.uid) ? "— (eytt)" : cls ? cls.bucket : "— (sleppt)";
     rv.addRow([
       r2.faersla, r2.dags, r2.bilnr,
       r2.efnis, r2.flutn, r2.lysing,
-      cls ? cls.bucket : "— (sleppt)",
-      cls ? cls.column : "",
+      bucket,
+      cls && !deletedUids.has(r2.uid) ? cls.column : "",
       r2.thyngd,
     ]);
   }
@@ -1388,16 +1400,41 @@ async function buildMalmarOutput() {
 // ============================================================
 const BUCKET_COLORS = [
   "#4a9d6b", "#d4a94a", "#6b8ed4", "#b56ad8", "#d87a6a",
-  "#5bb8bd", "#d8b36a", "#9ec85a", "#ca6ab5", "#6ac9a8",
-  "#e18f58", "#8c8cf0", "#f08cc8", "#bfbf5e", "#7adcc7",
-  "#f0a67a", "#a5d483", "#c99af3", "#5fb0e8", "#d4d47a",
-  "#a07cd4", "#7cd4a0", "#d47ca0",
+  "#5bb8bd", "#9ec85a", "#ca6ab5", "#e18f58", "#8c8cf0",
+  "#f08cc8", "#bfbf5e", "#7adcc7", "#c99af3", "#5fb0e8",
+  "#f0a67a", "#a5d483", "#d47ca0", "#7cd4a0", "#a07cd4",
+  "#d8b36a", "#6ac9a8", "#d4d47a", "#e0707a",
 ];
 function bucketColor(name) {
-  // Stable color per bucket name
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return BUCKET_COLORS[h % BUCKET_COLORS.length];
+  if (name === "Ýmsir") return "#8993a4";
+  const i = MALMAR_BUCKETS.filter(b => b !== "Bílar og varahlutir").indexOf(name);
+  return BUCKET_COLORS[(i < 0 ? 0 : i) % BUCKET_COLORS.length];
+}
+
+function malmarSel() {
+  return (state.malmarSelected = state.malmarSelected || new Set());
+}
+
+function resetMalmarReviewState() {
+  state.malmarRowBucketOverrides = {};
+  state.malmarDeleted = {};
+  state.malmarSelected = new Set();
+  for (const name of state.malmarCustomBuckets || []) {
+    const i = MALMAR_BUCKETS.indexOf(name);
+    if (i >= 0) MALMAR_BUCKETS.splice(i, 1);
+  }
+  state.malmarCustomBuckets = [];
+}
+
+function ensureMalmarBucket(name) {
+  const clean = (name || "").trim().replace(/\s+/g, " ");
+  if (!clean) return null;
+  const existing = MALMAR_BUCKETS.find(b => b.toLowerCase() === clean.toLowerCase());
+  if (existing) return existing === "Bílar og varahlutir" ? null : existing;
+  const i = MALMAR_BUCKETS.indexOf("Ýmsir");
+  MALMAR_BUCKETS.splice(i < 0 ? MALMAR_BUCKETS.length : i, 0, clean);
+  (state.malmarCustomBuckets = state.malmarCustomBuckets || []).push(clean);
+  return clean;
 }
 
 function openMalmarReview() {
@@ -1407,23 +1444,44 @@ function openMalmarReview() {
   renderReviewTable();
 }
 function closeMalmarReview() {
+  closeBucketPicker();
   el.reviewModal.classList.add("hidden");
-  // Make sure final output reflects latest overrides
   finishMalmarPipeline();
 }
 
-function renderReviewTable() {
-  const cls = state.classified.malmar.classified;
-  const q = (el.reviewSearch.value || "").toLowerCase().trim();
-  const filtered = q
-    ? cls.filter(r =>
-        (r.efnis || "").toLowerCase().includes(q) ||
-        (r.flutn || "").toLowerCase().includes(q) ||
-        (r.lysing || "").toLowerCase().includes(q) ||
-        (r.bucket || "").toLowerCase().includes(q))
-    : cls;
+function refreshReview() {
+  recomputeMalmar();
+  renderReviewTable();
+}
 
-  // Group by bucket in MALMAR_BUCKETS order
+function moveRows(ids, bucket) {
+  const ov = (state.malmarRowBucketOverrides = state.malmarRowBucketOverrides || {});
+  ids.forEach(id => { ov[id] = bucket; });
+  refreshReview();
+}
+function deleteRows(ids) {
+  const del = (state.malmarDeleted = state.malmarDeleted || {});
+  ids.forEach(id => { del[id] = true; malmarSel().delete(id); });
+  refreshReview();
+}
+function restoreRows(ids) {
+  ids.forEach(id => { delete state.malmarDeleted[id]; });
+  refreshReview();
+}
+
+function renderReviewTable() {
+  const scrollTop = el.reviewTableWrap.scrollTop;
+  const sel = malmarSel();
+  const cls = state.classified.malmar.classified;
+  const deletedRows = state.classified.malmar.deleted || [];
+  const q = (el.reviewSearch.value || "").toLowerCase().trim();
+  const matches = r =>
+    (r.efnis || "").toLowerCase().includes(q) ||
+    (r.flutn || "").toLowerCase().includes(q) ||
+    (r.lysing || "").toLowerCase().includes(q) ||
+    (r.bucket || "").toLowerCase().includes(q);
+  const filtered = q ? cls.filter(matches) : cls;
+
   const perBucket = {};
   for (const b of MALMAR_BUCKETS) perBucket[b] = [];
   for (const r of filtered) {
@@ -1432,42 +1490,49 @@ function renderReviewTable() {
   }
   for (const b in perBucket) perBucket[b].sort((a, b2) => a.dags - b2.dags);
 
-  // Summary bar
   const totalKg = cls.reduce((s, r) => s + (r.thyngd || 0), 0);
-  const ymsirKg = (perBucket["Ýmsir"] || cls.filter(r => r.bucket === "Ýmsir"))
-    .reduce((s, r) => s + (r.thyngd || 0), 0);
-  const overrideCount = Object.keys(state.malmarRowBucketOverrides || {}).length;
+  const ymsirKg = cls.filter(r => r.bucket === "Ýmsir").reduce((s, r) => s + (r.thyngd || 0), 0);
+  const movedCount = Object.keys(state.malmarRowBucketOverrides || {}).length;
   el.reviewSummary.innerHTML = `
     <span><b>${cls.length}</b> færslur</span>
     <span>Samtals <b>${fmt(totalKg)} kg</b></span>
     <span>Ýmsir: <b>${fmt(ymsirKg)} kg</b></span>
-    <span>Breytt: <b>${overrideCount}</b> færslur</span>
+    <span>Færðar: <b>${movedCount}</b></span>
+    <span>Eyddar: <b>${deletedRows.length}</b></span>
   `;
 
+  const fmtDags = r => {
+    const dt = r.dags instanceof Date ? r.dags : new Date(r.dags);
+    const p = n => String(n).padStart(2, "0");
+    return `${p(dt.getDate())}.${p(dt.getMonth() + 1)} ${p(dt.getHours())}:${p(dt.getMinutes())}`;
+  };
+
   const parts = [`<table class="review-table"><thead><tr>
-    <th>Dags</th><th>Efniseigandi</th><th>Flutningsaðili</th>
-    <th>Efnislýsing</th><th class="v">Kg</th><th class="v">Fj.</th><th>Dálkur</th><th>Bakki</th>
+    <th class="chk"></th><th>Dags</th><th>Efniseigandi</th><th>Flutningsaðili</th>
+    <th>Efnislýsing</th><th class="v">Kg</th><th class="v">Fj.</th><th>Dálkur</th><th>Bakki</th><th></th>
   </tr></thead><tbody>`];
 
   for (const bname of MALMAR_BUCKETS) {
-    if (bname === "Bílar og varahlutir") continue; // pure section header
+    if (bname === "Bílar og varahlutir") continue;
     const rows = perBucket[bname];
     if (!rows || rows.length === 0) continue;
     const color = bucketColor(bname);
     const sum = rows.reduce((s, r) => s + (r.thyngd || 0), 0);
-    parts.push(`<tr class="bucket-head"><td colspan="8">
-      <span class="bucket-dot" style="background:${color}"></span>${bname}
+    const allSel = rows.every(r => sel.has(malmarRowId(r)));
+    parts.push(`<tr class="bucket-head"><td colspan="10">
+      <input type="checkbox" class="sel-bucket" data-bucket="${escapeAttr(bname)}" ${allSel ? "checked" : ""} title="Velja allar færslur í þessum bakka">
+      <span class="bucket-dot" style="background:${color}"></span>${escapeHTML(bname)}
       <span class="bucket-count">${rows.length} færslur · ${fmt(sum)} kg</span>
     </td></tr>`);
     for (const r of rows) {
       const rid = malmarRowId(r);
       const isWarn = bname === "Ýmsir" || r.defaultedToJ;
-      const dt = r.dags instanceof Date ? r.dags : new Date(r.dags);
-      const dags = `${String(dt.getDate()).padStart(2,"0")}.${String(dt.getMonth()+1).padStart(2,"0")} ${String(dt.getHours()).padStart(2,"0")}:${String(dt.getMinutes()).padStart(2,"0")}`;
-      parts.push(`<tr class="data-row${isWarn ? " warn" : ""}" data-rid="${escapeAttr(rid)}">
-        <td>${escapeHTML(dags)}</td>
-        <td>${escapeHTML(r.efnis || "")}</td>
-        <td>${escapeHTML(r.flutn || "")}</td>
+      const isSel = sel.has(rid);
+      parts.push(`<tr class="data-row${isWarn ? " warn" : ""}${isSel ? " selected" : ""}" data-rid="${escapeAttr(rid)}" data-bucket="${escapeAttr(bname)}" data-efnis="${escapeAttr(r.efnis || "")}" data-flutn="${escapeAttr(r.flutn || "")}">
+        <td class="chk"><input type="checkbox" class="sel-row" data-rid="${escapeAttr(rid)}" ${isSel ? "checked" : ""}></td>
+        <td>${escapeHTML(fmtDags(r))}</td>
+        <td class="co" data-field="efnis" title="Velja allar sýndar færslur frá þessum">${escapeHTML(r.efnis || "")}</td>
+        <td class="co" data-field="flutn" title="Velja allar sýndar færslur frá þessum">${escapeHTML(r.flutn || "")}</td>
         <td>${escapeHTML(r.lysing || "")}</td>
         <td class="v">${fmt(r.thyngd || 0)}</td>
         <td class="v">${r.fjoldi || 1}</td>
@@ -1475,16 +1540,115 @@ function renderReviewTable() {
         <td><span class="bucket-pill${isWarn ? " warn" : ""}" data-rid="${escapeAttr(rid)}">
           <span class="bucket-dot" style="background:${color}"></span>${escapeHTML(bname)}
         </span></td>
+        <td><button class="row-del" data-rid="${escapeAttr(rid)}" title="Eyða færslu">✕</button></td>
+      </tr>`);
+    }
+  }
+
+  const shownDeleted = (q ? deletedRows.filter(matches) : deletedRows).slice().sort((a, b2) => a.dags - b2.dags);
+  if (shownDeleted.length) {
+    const dsum = shownDeleted.reduce((s, r) => s + (r.thyngd || 0), 0);
+    parts.push(`<tr class="bucket-head deleted-head"><td colspan="10">Eyddar færslur
+      <span class="bucket-count">${shownDeleted.length} færslur · ${fmt(dsum)} kg · ekki í lokaskjali</span></td></tr>`);
+    for (const r of shownDeleted) {
+      const rid = malmarRowId(r);
+      parts.push(`<tr class="data-row deleted">
+        <td class="chk"></td>
+        <td>${escapeHTML(fmtDags(r))}</td>
+        <td>${escapeHTML(r.efnis || "")}</td>
+        <td>${escapeHTML(r.flutn || "")}</td>
+        <td>${escapeHTML(r.lysing || "")}</td>
+        <td class="v">${fmt(r.thyngd || 0)}</td>
+        <td class="v">${r.fjoldi || 1}</td>
+        <td>${r.column || ""}</td>
+        <td></td>
+        <td><button class="row-restore" data-rid="${escapeAttr(rid)}" title="Endurheimta færslu">↺</button></td>
       </tr>`);
     }
   }
   parts.push(`</tbody></table>`);
   el.reviewTableWrap.innerHTML = parts.join("");
+  el.reviewTableWrap.scrollTop = scrollTop;
 
-  // Wire pill clicks
   el.reviewTableWrap.querySelectorAll(".bucket-pill").forEach(pill => {
     pill.addEventListener("click", ev => openBucketPicker(ev, pill.dataset.rid));
   });
+  renderReviewActions();
+}
+
+function onReviewTableClick(ev) {
+  const t = ev.target;
+  const sel = malmarSel();
+  const visibleRows = () => [...el.reviewTableWrap.querySelectorAll("tr.data-row[data-rid]:not(.deleted)")];
+
+  if (t.matches(".sel-row")) {
+    if (t.checked) sel.add(t.dataset.rid); else sel.delete(t.dataset.rid);
+    renderReviewTable();
+    return;
+  }
+  if (t.matches(".sel-bucket")) {
+    visibleRows().filter(tr => tr.dataset.bucket === t.dataset.bucket).forEach(tr => {
+      if (t.checked) sel.add(tr.dataset.rid); else sel.delete(tr.dataset.rid);
+    });
+    renderReviewTable();
+    return;
+  }
+  const delBtn = t.closest(".row-del");
+  if (delBtn) { deleteRows([delBtn.dataset.rid]); return; }
+  const restBtn = t.closest(".row-restore");
+  if (restBtn) { restoreRows([restBtn.dataset.rid]); return; }
+  const co = t.closest("td.co");
+  if (co) {
+    const field = co.dataset.field;
+    const value = co.closest("tr").dataset[field];
+    if (!value) return;
+    const ids = visibleRows().filter(tr => tr.dataset[field] === value).map(tr => tr.dataset.rid);
+    const allSel = ids.every(id => sel.has(id));
+    ids.forEach(id => { if (allSel) sel.delete(id); else sel.add(id); });
+    renderReviewTable();
+  }
+}
+
+function renderReviewActions() {
+  const sel = malmarSel();
+  const cls = state.classified.malmar.classified;
+  const live = cls.filter(r => sel.has(malmarRowId(r)));
+  for (const id of [...sel]) if (!live.some(r => malmarRowId(r) === id)) sel.delete(id);
+  if (!live.length) {
+    el.reviewActions.classList.add("hidden");
+    el.reviewActions.innerHTML = "";
+    return;
+  }
+  const kg = live.reduce((s, r) => s + (r.thyngd || 0), 0);
+  const opts = MALMAR_BUCKETS
+    .filter(b => b !== "Bílar og varahlutir")
+    .map(b => `<option value="${escapeAttr(b)}">${escapeHTML(b)}</option>`).join("");
+  el.reviewActions.innerHTML = `
+    <span class="act-count"><b>${live.length}</b> valdar · ${fmt(kg)} kg</span>
+    <select id="act-move"><option value="">Færa í bakka…</option>${opts}</select>
+    <span class="act-new">
+      <input id="act-new" type="text" placeholder="Nýr bakki…">
+      <button id="act-create" class="secondary-btn">Búa til og færa</button>
+    </span>
+    <button id="act-delete" class="secondary-btn danger">Eyða völdum</button>
+    <button id="act-clear" class="secondary-btn">Hreinsa val</button>`;
+  el.reviewActions.classList.remove("hidden");
+  const ids = live.map(malmarRowId);
+  document.getElementById("act-move").addEventListener("change", e => {
+    if (!e.target.value) return;
+    malmarSel().clear();
+    moveRows(ids, e.target.value);
+  });
+  const create = () => {
+    const name = ensureMalmarBucket(document.getElementById("act-new").value);
+    if (!name) return;
+    malmarSel().clear();
+    moveRows(ids, name);
+  };
+  document.getElementById("act-create").addEventListener("click", create);
+  document.getElementById("act-new").addEventListener("keydown", e => { if (e.key === "Enter") create(); });
+  document.getElementById("act-delete").addEventListener("click", () => deleteRows(ids));
+  document.getElementById("act-clear").addEventListener("click", () => { malmarSel().clear(); renderReviewTable(); });
 }
 
 function openBucketPicker(ev, rid) {
@@ -1496,29 +1660,21 @@ function openBucketPicker(ev, rid) {
   const picker = document.createElement("div");
   picker.className = "bucket-picker";
   const rect = pill.getBoundingClientRect();
-  picker.style.top = `${rect.bottom + 4}px`;
-  picker.style.left = `${rect.left}px`;
-  const html = MALMAR_BUCKETS
+  picker.innerHTML = MALMAR_BUCKETS
     .filter(b => b !== "Bílar og varahlutir")
     .map(b => `<button data-bucket="${escapeAttr(b)}"${b === cls.bucket ? ' class="active"' : ""}>
       <span class="bucket-dot" style="background:${bucketColor(b)}"></span>${escapeHTML(b)}
     </button>`).join("");
-  picker.innerHTML = html;
   document.body.appendChild(picker);
+  const pw = picker.offsetWidth, ph = picker.offsetHeight;
+  const below = rect.bottom + 4;
+  const top = below + ph <= window.innerHeight - 8 ? below : Math.max(8, rect.top - ph - 4);
+  picker.style.top = `${top}px`;
+  picker.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - pw - 8))}px`;
   picker.querySelectorAll("button").forEach(btn => {
     btn.addEventListener("click", () => {
-      const newBucket = btn.dataset.bucket;
-      if (newBucket !== cls.bucket) {
-        state.malmarRowBucketOverrides = state.malmarRowBucketOverrides || {};
-        state.malmarRowBucketOverrides[rid] = newBucket;
-        cls.bucket = newBucket;
-        // Rebuild buckets so totals/preview reflect the change
-        const buckets = groupMalmarBuckets(state.classified.malmar.classified);
-        state.classified.malmar.buckets = buckets;
-        renderMalmarPreview(buckets);
-        renderReviewTable();
-      }
       closeBucketPicker();
+      if (btn.dataset.bucket !== cls.bucket) moveRows([rid], btn.dataset.bucket);
     });
   });
   setTimeout(() => {
@@ -1598,6 +1754,7 @@ async function buildMalmarAuditOutput() {
     const flutnKey = normKey(row.flutn);
     const lysingKey = normKey(row.lysing);
     const parts = [];
+    if ((state.malmarRowBucketOverrides || {})[malmarRowId(cls)]) return "Færð handvirkt í yfirferð";
     if (cls.defaultedToJ) parts.push("Efnislýsing óþekkt → Annað brotajárn");
     if (MALMAR_EFNIS_MAPPING[efnisKey] === cls.bucket) parts.push("Efniseigandi matcha");
     else if (cls.column === "E" && MALMAR_CAR_EFNIS_MAPPING[efnisKey] === cls.bucket) parts.push("1. Bíll → Efniseigandi");
@@ -1725,6 +1882,39 @@ async function buildMalmarAuditOutput() {
         const c = dr.getCell(i + 1);
         c.value = v;
         c.font = { name: "Calibri", size: 10, color: { argb: "FF888888" } };
+        if (i === 5) c.numFmt = "#,##0";
+      });
+      r++;
+    }
+  }
+
+  const deletedRows = (state.classified.malmar.deleted || []).slice().sort((a, b) => a.dags - b.dags);
+  if (deletedRows.length) {
+    r++;
+    const dsum = deletedRows.reduce((s, x) => s + (x.thyngd || 0), 0);
+    const hr = ws.getRow(r);
+    const hc = hr.getCell(1);
+    hc.value = `Eytt handvirkt í yfirferð   —   ${deletedRows.length} færslur · ${fmt(dsum)} kg · ekki í samantekt`;
+    hc.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF9C2A2A" } };
+    hc.alignment = { vertical: "center" };
+    ws.mergeCells(`A${r}:I${r}`);
+    for (let i = 1; i <= 9; i++) {
+      hr.getCell(i).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF6D5D5" } };
+    }
+    hr.height = 20;
+    r++;
+    for (const row of deletedRows) {
+      const dt = row.dags instanceof Date ? row.dags : new Date(row.dags);
+      const vals = [
+        dt.toISOString().slice(0, 10), dt.toTimeString().slice(0, 5),
+        row.efnis || "", row.flutn || "", row.lysing || "",
+        row.thyngd || 0, row.fjoldi || 1, "—", "Eytt handvirkt í yfirferð",
+      ];
+      const dr = ws.getRow(r);
+      vals.forEach((v, i) => {
+        const c = dr.getCell(i + 1);
+        c.value = v;
+        c.font = { name: "Calibri", size: 10, color: { argb: "FF9C2A2A" } };
         if (i === 5) c.numFmt = "#,##0";
       });
       r++;
@@ -2283,7 +2473,7 @@ function resetAll() {
   state.pendingQuestions = [];
   state.excludedIndices = new Set();
   state.unknownDecisions = {};
-  state.malmarRowBucketOverrides = {};
+  resetMalmarReviewState();
   el.fileStatus.classList.add("hidden");
   el.bucketsPreview.classList.add("hidden");
   el.downloadArea.classList.add("hidden");
@@ -2332,6 +2522,7 @@ el.btnReview.addEventListener("click", openMalmarReview);
 el.btnCloseReview.addEventListener("click", closeMalmarReview);
 el.reviewModal.addEventListener("click", e => { if (e.target === el.reviewModal) closeMalmarReview(); });
 el.reviewSearch.addEventListener("input", renderReviewTable);
+el.reviewTableWrap.addEventListener("click", onReviewTableClick);
 el.btnAddMapping.addEventListener("click", () => {
   const tbody = el.mappingTable.querySelector("tbody");
   const tr = document.createElement("tr");
