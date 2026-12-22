@@ -56,20 +56,21 @@
 
     <div id="live-sheet" class="xl hidden">
       <div class="xl-bar">
-        <div id="xl-name" class="xl-name"></div>
-        <div class="xl-fx">fx</div>
-        <div id="xl-formula" class="xl-formula"></div>
-        <div id="xl-ctrls" class="xl-ctrls">
-          <button id="xl-pause" class="xl-btn" title="Stöðva hreyfinguna í bili">Hlé</button>
-          <button id="xl-skip" class="xl-btn" title="Sleppa hreyfingunni — spurningarnar koma samt">Klára strax</button>
+        <div class="xl-calc">
+          <div class="xl-calc-top"><span id="xl-calc-title" class="xl-calc-title"></span><span id="xl-calc-sub" class="xl-calc-sub"></span></div>
+          <div class="xl-calc-line"><div id="xl-calc-expr" class="xl-calc-expr"></div><div id="xl-calc-total" class="xl-calc-total"></div></div>
         </div>
       </div>
       <div id="xl-grid-wrap" class="xl-grid-wrap"></div>
       <div class="xl-foot">
         <div id="xl-tabs" class="xl-tabs"></div>
         <div class="xl-foot-right">
-          <span id="xl-wait" class="xl-wait hidden">Bíður eftir svari í spjallinu →</span>
+          <span id="xl-wait" class="xl-wait hidden">Bíður eftir svari →</span>
           <span id="xl-status" class="xl-status"></span>
+          <div id="xl-ctrls" class="xl-ctrls">
+            <button id="xl-pause" class="xl-btn" title="Stöðva í bili til að skoða">⏸ Hlé</button>
+            <button id="xl-skip" class="xl-btn" title="Sleppa hreyfingunni — spurningarnar koma samt">⏭ Klára</button>
+          </div>
         </div>
       </div>
     </div>
