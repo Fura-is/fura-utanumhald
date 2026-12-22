@@ -9,8 +9,8 @@
 // (biggest first), the current row highlighted, zeros filled silently.
 // ============================================================
 
-// Time budget per step in ms (whole run ≈ 1 minute without waiting for answers)
-const LIVE_BUDGET = { read: 2500, efni: 7000, companies: 36000, buckets: 12000, check: 4500 };
+// Time budget per step in ms (≈ 1 min without waiting for answers; málmar ≈ 1½ min)
+const LIVE_BUDGET = { read: 2500, efni: 9000, companies: 36000, buckets: 12000, check: 4500 };
 const CALC_MAX_TERMS = 5;
 
 const XL_PALETTE = [
@@ -428,6 +428,17 @@ function liveLink(td, html, tab, rows) {
 const yfirlitRows = idx => idx.filter(i => i < live.yfirlitTrs.length).map(i => live.yfirlitTrs[i]);
 const rowTerms = idx => idx.slice().sort((a, b) => a - b).map(i => ({ v: state.rows[i].thyngd }));
 
+// Company lines: with many companies (málmar) the biggest ones always get time to be read,
+// and the run is allowed to take a bit longer (up to ~1½ min in all)
+function livePaceLines(kgs) {
+  const n = kgs.length;
+  const budget = LIVE_BUDGET.companies * Math.min(1.7, Math.max(1, n / 60));
+  if (n <= 30) return livePace(kgs, budget);
+  const K = 15, keyMs = 2000;
+  const rest = livePace(kgs.slice(K), Math.max(budget - K * keyMs, (n - K) * 110), 110, 700);
+  return [...kgs.slice(0, K).map(() => keyMs), ...rest];
+}
+
 // Pace items so the whole step takes ~budget ms; bigger items get more time
 function livePace(kgs, budget, min = 45, max = 1800) {
   const top = Math.max(1, ...kgs);
@@ -628,7 +639,7 @@ async function livePhaseCompaniesStandard(token, questions) {
   }
 
   liveAddTab("fyrirtaeki", "Fyrirtæki", COMPANY_COLS);
-  const pace = livePace(lines.map(L => L.kg), LIVE_BUDGET.companies);
+  const pace = livePaceLines(lines.map(L => L.kg));
   let running = 0, divider = false;
   for (let li = 0; li < lines.length; li++) {
     const L = lines[li];
@@ -897,7 +908,7 @@ async function livePhaseEfni(token, questions) {
     { label: "Efnislýsing", w: "27%" }, { label: "Færslur", w: "68px", align: "r" }, { label: "Kg", w: "13%", align: "r" },
     { label: "Dálkur", w: "25%" }, { label: "Athugasemd", w: "auto" },
   ]);
-  const pace = livePace(lines.map(L => L.kg), LIVE_BUDGET.efni, 80, 1200);
+  const pace = livePace(lines.map(L => L.kg), LIVE_BUDGET.efni, 100, 1600);
   let included = 0;
   const inLines = [];
   for (let li = 0; li < lines.length; li++) {
@@ -981,7 +992,7 @@ async function livePhaseCompaniesMalmar(token, questions) {
   for (const qq of questions) { const L = byIdx.get(qq.idx); if (L) L.qs.push(qq); }
 
   liveAddTab("fyrirtaeki", "Fyrirtæki", COMPANY_COLS);
-  const pace = livePace(lines.map(L => L.kg), LIVE_BUDGET.companies);
+  const pace = livePaceLines(lines.map(L => L.kg));
   let running = 0;
   for (let li = 0; li < lines.length; li++) {
     const L = lines[li];
@@ -1025,7 +1036,7 @@ async function livePhaseBucketsMalmar(token, buckets, lines) {
   for (const L of lines) if (L.bucket) (parts[L.bucket] = parts[L.bucket] || []).push(L);
   const names = MALMAR_BUCKETS.filter(b => b !== "Bílar og varahlutir");
   const totalOf = b => b ? MALMAR_COLS.reduce((s, k) => s + (b[k] || 0), 0) : 0;
-  const pace = livePace(names.map(n => totalOf(buckets[n])), LIVE_BUDGET.buckets, 120, 2200);
+  const pace = livePace(names.map(n => totalOf(buckets[n])), LIVE_BUDGET.buckets * 1.5, 120, 2600);
   let pi = 0, running = 0;
   const bucketTotals = [];
   for (const bname of MALMAR_BUCKETS) {
