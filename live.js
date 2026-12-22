@@ -677,24 +677,24 @@ function lineResultStandard(L) {
     notes.unshift("Kópasker");
   } else if (c.unknown) {
     if (asked) {
-      const ans = state.mergeDecisions[e] ? `sameina við ${bucket}` : bucket === EINKA ? `setja í ${EINKA}` : "eigin bakki";
+      const ans = state.mergeDecisions[e] ? `sameina við ${bucket}` : bucket === EINKA ? `setja í ${EINKA}` : "sér lína";
       rule = `${questionRule(asked)} · þú valdir: <b>${xlEsc(ans)}</b>`;
       notes.unshift(`Nýtt · þitt svar: ${ans}`);
       noteCls = noteCls || "xl-neutral";
     } else if (state.mergeDecisions[e]) {
-      rule = `Sama nafn og ${q(bucket)} á bakkalistanum (ehf./hf. ekki talið með)`;
+      rule = `Sama nafn og ${q(bucket)}, sem er með sér línu (ehf./hf. ekki talið með)`;
       notes.unshift("Sameinað við þekkt nafn");
     } else {
       rule = `Nýtt fyrirtæki með ${kgB(L.kg)} — undir ${fmt(thr)} kg mörkunum`;
       notes.unshift(`Nýtt, undir ${fmt(thr)} kg`);
     }
   } else if (asked) {
-    const ans = bucket === EINKA ? `setja í ${EINKA}` : "halda bakka";
+    const ans = bucket === EINKA ? `setja í ${EINKA}` : "halda sér línu";
     rule = `${questionRule(asked)} · þú valdir: <b>${xlEsc(ans)}</b>`;
     notes.unshift(`Undir ${fmt(thr)} kg · þitt svar: ${ans}`);
     noteCls = noteCls || "xl-neutral";
   } else {
-    rule = bucket === EINKA ? `${q(e)} er merkt sem einkaaðili` : `${q(e)} er á bakkalistanum`;
+    rule = bucket === EINKA ? `${q(e)} er merkt sem einkaaðili` : `${q(e)} er með sér línu í lokaskjalinu`;
     notes.unshift(bucket === EINKA ? "Einkaaðili" : "Þekkt fyrirtæki");
   }
   return { bucket, rule, note: notes.join(" · "), noteCls, rowCls };
@@ -948,15 +948,15 @@ async function livePhaseEfni(token, questions) {
 
 function malmarReason(c) {
   const ek = normKey(c.efnis), fk = normKey(c.flutn);
-  if (MALMAR_EFNIS_MAPPING[ek]) return { kind: "efnis", note: "Efniseigandi á eigin bakka", rule: `Efniseigandinn ${q(c.efnis)} á sinn eigin bakka` };
+  if (MALMAR_EFNIS_MAPPING[ek]) return { kind: "efnis", note: "Efniseigandi með sér línu", rule: `Efniseigandinn ${q(c.efnis)} er með sér línu í lokaskjalinu` };
   if (c.column === "E") {
     return MALMAR_CAR_EFNIS_MAPPING[ek]
-      ? { kind: "car", note: "Bíll · eigandinn á bakka", rule: `Bíll í eigu ${q(c.efnis)}, sem á sinn eigin bakka` }
-      : { kind: "ymsir", note: "Ekki á bakkalista → Ýmsir", rule: `Bíll í eigu ${q(c.efnis)}, sem er ekki á bakkalistanum` };
+      ? { kind: "car", note: "Bíll · eigandinn með sér línu", rule: `Bíll í eigu ${q(c.efnis)}, sem er með sér línu í lokaskjalinu` }
+      : { kind: "ymsir", note: "Engin sér lína → Ýmsir", rule: `Bíll í eigu ${q(c.efnis)}, sem er ekki með sér línu` };
   }
   return MALMAR_FLUTN_MAPPING[fk]
-    ? { kind: "flutn", note: `Flutt af ${c.flutn}`, rule: `Flutt inn af ${q(c.flutn)}, sem á bakka` }
-    : { kind: "ymsir", note: "Ekki á bakkalista → Ýmsir", rule: `Hvorki ${q(c.efnis)} né flutningsaðilinn ${q(c.flutn)} er á bakkalistanum` };
+    ? { kind: "flutn", note: `Flutt af ${c.flutn}`, rule: `Flutt inn af ${q(c.flutn)}, sem er með sér línu` }
+    : { kind: "ymsir", note: "Engin sér lína → Ýmsir", rule: `Hvorki ${q(c.efnis)} né flutningsaðilinn ${q(c.flutn)} er með sér línu` };
 }
 
 // Step 3 (málmar) — company totals and which bakki they go to

@@ -902,10 +902,10 @@ function askQuestion(q, next) {
     ]);
   } else if (q.type === "unknown-big") {
     botSay(
-      `Nýr Efniseigandi: <b>${q.efnis}</b> með <b>${fmt(q.sum)} kg</b> (yfir þröskuldinum ${fmt(state.threshold)}). Gefa honum eigin bakka eða setja í Einka?`
+      `Nýtt fyrirtæki: <b>${q.efnis}</b> með <b>${fmt(q.sum)} kg</b> (yfir ${fmt(state.threshold)} kg mörkunum). Á það að fá sér línu í lokaskjalinu eða fara í Einka?`
     );
     askChoices([
-      { label: "Eigin bakki", variant: "primary", onPick: () => {
+      { label: "Sér lína", variant: "primary", onPick: () => {
           state.unknownDecisions[q.efnis] = "own";
           state.mapping[normKey(q.efnis)] = { bucket: q.efnis, group: "fura" };
           saveMapping();
@@ -933,7 +933,7 @@ function askQuestion(q, next) {
           next();
         }
       },
-      { label: "Eigin bakki", onPick: () => {
+      { label: "Sér lína", onPick: () => {
           state.unknownDecisions[q.efnis] = "own";
           state.mapping[normKey(q.efnis)] = { bucket: q.efnis, group: "fura" };
           saveMapping();
@@ -948,10 +948,10 @@ function askQuestion(q, next) {
     ]);
   } else if (q.type === "known-small") {
     botSay(
-      `<b>${q.bucket}</b> (${q.efnis}) með aðeins <b>${fmt(q.sum)} kg</b> — undir þröskuldinum ${fmt(state.threshold)}. Halda sínum bakka eða setja í Einka í þetta skipti?`
+      `<b>${q.bucket}</b> (${q.efnis}) með aðeins <b>${fmt(q.sum)} kg</b> — undir ${fmt(state.threshold)} kg mörkunum. Halda sér línu eða setja í Einka í þetta skipti?`
     );
     askChoices([
-      { label: "Halda bakka", variant: "primary", onPick: () => {
+      { label: "Halda sér línu", variant: "primary", onPick: () => {
           state.knownDecisions[q.efnis] = "own";
           next();
         }
