@@ -359,6 +359,35 @@ body { display: flex; flex-direction: column; }
 .xl-btn:disabled { opacity: 0.45; cursor: default; }
 
 .xl-grid-wrap { flex: 1; position: relative; min-height: 0; }
+
+/* Shown after clicking a blue number: what you're looking at + the way back */
+.xl-back {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  background: #dbeafe;
+  border-bottom: 1px solid #93c5fd;
+  color: #1e3a8a;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.xl-back-btn {
+  font: inherit;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 5px 12px;
+  border-radius: 5px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.xl-back-btn:hover { background: #1d4ed8; border-color: #1d4ed8; }
+.xl-back-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xl-back-hint { margin-left: auto; color: #4b6cb7; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
 .xl-sheet { position: absolute; inset: 0; overflow: auto; }
 .xl-table {
   width: 100%;
@@ -458,6 +487,11 @@ body { display: flex; flex-direction: column; }
 .xl-table tr.xl-asking td.xl-rn { background: #f5c542; color: #5c3a00; }
 .xl-table tr.xl-flash td:not(.xl-rn) { background: #d2e3fc; }
 .xl-table tr.xl-current td:not(.xl-rn) { background: #e8f4ec; }
+/* Filtered view after a jump: only the rows behind the number (row numbers blue, like Excel) */
+.xl-table tbody.xl-filtered tr:not(.xl-flash):not(.xl-hdr) { display: none; }
+.xl-table tbody.xl-filtered tr.xl-flash td.xl-rn { color: #2563eb; }
+.xl-table tbody.xl-filtered tr.xl-flash td:not(.xl-rn) { background: #fff; }
+.xl-table tbody.xl-filtered tr.xl-flash.xl-current td:not(.xl-rn) { background: #e8f4ec; }
 .xl-table tr.xl-current.xl-asking td:not(.xl-rn) { background: #ffeb9c; }
 
 /* Excel cell styles: Good / Bad / Neutral */

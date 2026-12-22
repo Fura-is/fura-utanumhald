@@ -52,6 +52,8 @@ const live = {
   calcs: new WeakMap(), // td → calculation shown in the bar
   yfirlitTrs: [],
   mismatches: [],       // calculations whose numbers don't add up (should always stay empty)
+  backStack: [],        // where "← Til baka" returns to after clicking a blue number
+  currentTab: null,
 };
 class LiveAbort extends Error {}
 
@@ -62,6 +64,9 @@ const xl = {
   calcExpr: document.getElementById("xl-calc-expr"),
   calcTotal: document.getElementById("xl-calc-total"),
   wrap: document.getElementById("xl-grid-wrap"),
+  back: document.getElementById("xl-back"),
+  backBtn: document.getElementById("xl-back-btn"),
+  backText: document.getElementById("xl-back-text"),
   tabs: document.getElementById("xl-tabs"),
   status: document.getElementById("xl-status"),
   wait: document.getElementById("xl-wait"),
@@ -96,6 +101,9 @@ function liveReset() {
   live.calcs = new WeakMap();
   live.yfirlitTrs = [];
   live.mismatches = [];
+  live.backStack = [];
+  live.currentTab = null;
+  xl.back.classList.add("hidden");
   xl.wrap.innerHTML = "";
   xl.tabs.innerHTML = "";
   xl.status.innerHTML = "";
@@ -319,6 +327,7 @@ function liveDone(token) {
 
 // ---------- sheet building ----------
 function liveAddTab(id, label, cols, { minWidth = 0, compact = false } = {}) {
+  liveClearBack();
   const sheet = document.createElement("div");
   sheet.className = "xl-sheet hidden";
   const table = document.createElement("table");
@@ -332,7 +341,7 @@ function liveAddTab(id, label, cols, { minWidth = 0, compact = false } = {}) {
   const tabBtn = document.createElement("button");
   tabBtn.className = "xl-tab xl-tab-new";
   tabBtn.textContent = label;
-  tabBtn.onclick = () => liveShowTab(id);
+  tabBtn.onclick = () => { liveClearBack(); liveShowTab(id); };
   xl.tabs.appendChild(tabBtn);
   const t = { id, label, cols, sheet, table, tbody: table.tBodies[0], tabBtn, n: 0 };
   live.tabs[id] = t;
@@ -345,6 +354,7 @@ function liveAddTab(id, label, cols, { minWidth = 0, compact = false } = {}) {
 }
 
 function liveShowTab(id) {
+  live.currentTab = id;
   for (const t of Object.values(live.tabs)) {
     const on = t.id === id;
     t.sheet.classList.toggle("hidden", !on);
@@ -448,23 +458,75 @@ function livePace(kgs, budget, min = 45, max = 1800) {
 }
 
 // Click a cell → its calculation in the bar. Click a blue link → the rows behind it.
+// ---------- blue numbers: jump to the rows behind them, and back ----------
+function liveJump(td) {
+  const j = live.jumps.get(td);
+  if (!j || !live.tabs[j.tab]) return;
+  const from = live.tabs[live.currentTab];
+  let name = (cellsOf(td.parentElement)[0]?.textContent || "").trim().replace(/^Þar af í /, "");
+  const n = j.rows.length;
+  const what = j.tab === "yfirlit" ? `${nw(n, W.row)} í Yfirliti` : nw(n, W.co);
+  live.backStack.push({
+    tab: live.currentTab,
+    scrollTop: from ? from.sheet.scrollTop : 0,
+    td,
+    text: `Þú ert að skoða <b>${what}</b> á bak við <b>${q(name)}</b> · aðrar línur eru faldar`,
+  });
+  // The sum being checked stays in the bar while you look at its rows
+  const spec = [live.calcs.get(td), ...cellsOf(td.parentElement).map(c => live.calcs.get(c))].find(x => x && x.terms && x.terms.length);
+  liveShowTab(j.tab);
+  const sheet = live.tabs[j.tab];
+  sheet.tbody.querySelectorAll(".xl-flash").forEach(r => r.classList.remove("xl-flash"));
+  j.rows.forEach(tr => tr.classList.add("xl-flash"));
+  sheet.tbody.classList.add("xl-filtered");   // like an Excel filter: only these rows
+  sheet.sheet.scrollTop = 0;
+  if (j.rows[0]) liveSelect(cellsOf(j.rows[0])[0], { render: false });
+  if (spec) calcRender(spec);
+  liveBackBanner();
+}
+
+function liveBack() {
+  const e = live.backStack.pop();
+  if (!e) return liveClearBack();
+  const leaving = live.tabs[live.currentTab];
+  if (leaving) {
+    leaving.tbody.querySelectorAll(".xl-flash").forEach(r => r.classList.remove("xl-flash"));
+    leaving.tbody.classList.remove("xl-filtered");
+  }
+  liveShowTab(e.tab);
+  const t = live.tabs[e.tab];
+  if (t) t.sheet.scrollTop = e.scrollTop;
+  if (e.td && e.td.isConnected) liveSelect(e.td, { scroll: false });
+  liveBackBanner();
+}
+
+function liveBackBanner() {
+  const top = live.backStack[live.backStack.length - 1];
+  if (!top || !live.tabs[top.tab]) { xl.back.classList.add("hidden"); return; }
+  xl.backText.innerHTML = top.text;
+  xl.backBtn.textContent = `← Til baka í ${live.tabs[top.tab].label}`;
+  xl.back.classList.remove("hidden");
+}
+
+function liveClearBack() {
+  live.backStack = [];
+  xl.wrap.querySelectorAll(".xl-flash").forEach(r => r.classList.remove("xl-flash"));
+  xl.wrap.querySelectorAll(".xl-filtered").forEach(b => b.classList.remove("xl-filtered"));
+  xl.back.classList.add("hidden");
+}
+
+xl.backBtn.addEventListener("click", liveBack);
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !xl.back.classList.contains("hidden")) { e.preventDefault(); liveBack(); }
+});
+
+// Click a cell → its calculation in the bar. Click a blue number → the rows behind it.
 xl.wrap.addEventListener("click", e => {
   const td = e.target.closest("td");
   if (!td || td.classList.contains("xl-rn")) return;
   liveSelect(td, { scroll: false });
   if (!live.calcs.get(td)) calcRender({ title: td.textContent.trim(), sub: "", text: "" });
-  if (e.target.closest(".xl-link")) {
-    const j = live.jumps.get(td);
-    if (!j || !live.tabs[j.tab]) return;
-    liveShowTab(j.tab);
-    const sheet = live.tabs[j.tab];
-    sheet.tbody.querySelectorAll(".xl-flash").forEach(n => n.classList.remove("xl-flash"));
-    j.rows.forEach(tr => tr.classList.add("xl-flash"));
-    if (j.rows[0]) {
-      liveSelect(cellsOf(j.rows[0])[0], { render: false });
-      liveScrollTo(j.rows[0]);
-    }
-  }
+  if (e.target.closest(".xl-link")) liveJump(td);
 });
 xl.wrap.addEventListener("mouseover", e => {
   const td = e.target.closest("td");
