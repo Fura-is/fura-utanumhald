@@ -54,6 +54,26 @@
       </div>
     </div>
 
+    <div id="live-sheet" class="xl hidden">
+      <div class="xl-bar">
+        <div id="xl-name" class="xl-name"></div>
+        <div class="xl-fx">fx</div>
+        <div id="xl-formula" class="xl-formula"></div>
+        <div id="xl-ctrls" class="xl-ctrls">
+          <button id="xl-pause" class="xl-btn" title="Stöðva hreyfinguna í bili">Hlé</button>
+          <button id="xl-skip" class="xl-btn" title="Sleppa hreyfingunni — spurningarnar koma samt">Klára strax</button>
+        </div>
+      </div>
+      <div id="xl-grid-wrap" class="xl-grid-wrap"></div>
+      <div class="xl-foot">
+        <div id="xl-tabs" class="xl-tabs"></div>
+        <div class="xl-foot-right">
+          <span id="xl-wait" class="xl-wait hidden">Bíður eftir svari í spjallinu →</span>
+          <span id="xl-status" class="xl-status"></span>
+        </div>
+      </div>
+    </div>
+
     <div id="buckets-preview" class="buckets-preview hidden">
       <h3>Flokkun</h3>
       <table id="buckets-table" class="buckets-table"></table>
@@ -103,5 +123,6 @@
 </div>
 
 <script src="app.js"></script>
+<script src="live.js"></script>
 </body>
 </html>

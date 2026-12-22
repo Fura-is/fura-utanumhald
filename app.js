@@ -641,46 +641,39 @@ function askNextMalmarQuestion() {
     finishMalmarPipeline();
     return;
   }
-  const q = state.pendingQuestions.shift();
+  askMalmarQuestion(state.pendingQuestions.shift(), askNextMalmarQuestion);
+}
+
+// Asks one málmar question in the chat and calls next() once answered.
+function askMalmarQuestion(q, next) {
   if (q.type === "malmar-suspicious") {
     const r = q.row;
     const d = r.dags.toISOString().slice(0, 10);
     botSay(`Óvenju stór færsla <code>${r.faersla}</code> (${d}): <b>${r.efnis}</b> → <b>${r.flutn}</b>, <b>${fmt(r.thyngd)} kg</b> af ${r.lysing}. Taka með eða sleppa (líklega villa)?`);
     askChoices([
-      { label: "Taka með", variant: "primary", onPick: () => askNextMalmarQuestion() },
+      { label: "Taka með", variant: "primary", onPick: () => next() },
       { label: "Sleppa", variant: "danger", onPick: () => {
           state.excludedIndices.add(q.idx);
-          askNextMalmarQuestion();
+          next();
         }
       },
     ]);
   } else if (q.type === "malmar-new-efnis") {
-    botSay(`Óþekkt efnislýsing: <b>${q.lysing}</b> með <b>${fmt(q.kg)} kg</b>. Vil ég setja í Annað brotajárn (J), Góðmálma (H), Stór heimilistæki (I), eða sleppa?`);
+    botSay(`Óþekkt efnislýsing: <b>${q.lysing}</b> með <b>${fmt(q.kg)} kg</b>. Á ég að setja hana í Annað brotajárn (K), Góðmálma (I), Stór heimilistæki (J), eða sleppa?`);
+    const set = col => () => { state.malmarEfnisOverrides[q.lysing] = col; next(); };
     askChoices([
-      { label: "Annað brotajárn (J)", variant: "primary", onPick: () => {
-          state.malmarEfnisOverrides[q.lysing] = "J"; askNextMalmarQuestion();
-        }
-      },
-      { label: "Góðmálmar (H)", onPick: () => {
-          state.malmarEfnisOverrides[q.lysing] = "H"; askNextMalmarQuestion();
-        }
-      },
-      { label: "Stór heim. (I)", onPick: () => {
-          state.malmarEfnisOverrides[q.lysing] = "I"; askNextMalmarQuestion();
-        }
-      },
-      { label: "Sleppa", variant: "danger", onPick: () => {
-          state.malmarEfnisOverrides[q.lysing] = "skip"; askNextMalmarQuestion();
-        }
-      },
+      { label: "Annað brotajárn (K)", variant: "primary", onPick: set("K") },
+      { label: "Góðmálmar (I)", onPick: set("I") },
+      { label: "Stór heim. (J)", onPick: set("J") },
+      { label: "Sleppa", variant: "danger", onPick: set("skip") },
     ]);
   } else {
-    askNextMalmarQuestion();
+    next();
   }
 }
 
-function finishMalmarPipeline() {
-  // Re-classify with overrides + excluded rows
+// Re-classify with overrides + excluded rows → final buckets (used by the xlsx)
+function computeMalmarFinal() {
   const overrides = state.malmarEfnisOverrides || {};
   const excluded = state.excludedIndices;
   const rowsFiltered = state.rows.filter((_, i) => !excluded.has(i));
@@ -688,6 +681,11 @@ function finishMalmarPipeline() {
   const buckets = groupMalmarBuckets(cRows);
   state.classified.malmar.buckets = buckets;
   state.classified.malmar.classified = cRows;
+  return buckets;
+}
+
+function finishMalmarPipeline() {
+  const buckets = computeMalmarFinal();
   renderMalmarPreview(buckets);
   botSay(`Flokkun tilbúin. Ýttu á <b>Hlaða niður xlsx</b>.`);
   el.downloadArea.classList.remove("hidden");
@@ -698,6 +696,22 @@ function einkaBucketName() {
   return state.material === "dekk" ? "Einkaðili" : "Einka";
 }
 
+// Which bucket one row ends up in, given the answers so far.
+function resolveRowBucket(p, unknownDecisions = {}, knownDecisions = {}, mergeDecisions = {}) {
+  const { row, cls } = p;
+  const EINKA = einkaBucketName();
+  if (cls.unknown) {
+    // Merge takes priority — route to the chosen existing bucket
+    if (mergeDecisions[row.efnis]) return { bucket: mergeDecisions[row.efnis], group: "fura" };
+    if (unknownDecisions[row.efnis] === "einka") return { bucket: EINKA, group: "fura" };
+    return { bucket: row.efnis, group: "fura" };
+  }
+  if (cls.unknownSorpa) return { bucket: `Sorpa-${row.verk || row.athug || "?"}`, group: "sorpa" };
+  // Known mapping — but user may have decided to lump this into Einka
+  if (knownDecisions && knownDecisions[row.efnis] === "einka") return { bucket: EINKA, group: "fura" };
+  return { bucket: cls.bucket, group: cls.group };
+}
+
 function finalizeBuckets(perRow, unknownDecisions, knownDecisions, excludedIndices = new Set(), mergeDecisions = {}) {
   const buckets = {};
   const einkaItems = [];
@@ -705,37 +719,8 @@ function finalizeBuckets(perRow, unknownDecisions, knownDecisions, excludedIndic
 
   perRow.forEach((p, idx) => {
     if (excludedIndices.has(idx)) return;
-    const { row, cls } = p;
-    let bucket, group;
-
-    if (cls.unknown) {
-      // Merge takes priority — route to the chosen existing bucket
-      if (mergeDecisions[row.efnis]) {
-        bucket = mergeDecisions[row.efnis];
-        group = "fura";
-      } else {
-        const decision = unknownDecisions[row.efnis];
-        if (decision === "einka") {
-          bucket = EINKA;
-          group = "fura";
-        } else {
-          bucket = row.efnis;
-          group = "fura";
-        }
-      }
-    } else if (cls.unknownSorpa) {
-      bucket = `Sorpa-${row.verk || row.athug || "?"}`;
-      group = "sorpa";
-    } else {
-      // Known mapping — but user may have decided to lump this into Einka
-      if (knownDecisions && knownDecisions[row.efnis] === "einka") {
-        bucket = EINKA;
-        group = "fura";
-      } else {
-        bucket = cls.bucket;
-        group = cls.group;
-      }
-    }
+    const { row } = p;
+    const { bucket, group } = resolveRowBucket(p, unknownDecisions, knownDecisions, mergeDecisions);
 
     if (bucket === EINKA || bucket === "Einkaðili" || bucket === "Einka") {
       if (!einkaItems.find(e => e.efnis === row.efnis && e.kg === row.thyngd)) {
@@ -808,6 +793,8 @@ function renderBucketsTable(buckets) {
 // Main flow — pipeline after file upload
 // ============================================================
 async function handleFile(file) {
+  liveReset();
+  clearChoices();
   try {
     el.statusFile.textContent = file.name;
     state.rows = await parseYfirlit(file);
@@ -835,7 +822,7 @@ async function handleFile(file) {
 
       const totalIncluded = cRows.reduce((s, r) => s + r.thyngd, 0);
       const totalExcluded = total - totalIncluded;
-      botSay(`Las <b>${state.rows.length}</b> færslur fyrir <b>${MONTH_NAMES[month-1]} ${year}</b>, samtals <b>${fmt(total)} kg</b>. Síaði út <b>${fmt(totalExcluded)} kg</b> (dekk, timbur, útflutningur, "út"-færslur).`);
+      botSay(`Las <b>${state.rows.length}</b> færslur fyrir <b>${MONTH_NAMES[month-1]} ${year}</b>, samtals <b>${fmt(total)} kg</b>. Síaði út <b>${fmt(totalExcluded)} kg</b> (dekk, timbur, útflutningur, "út"-færslur). Fylgstu með útreikningnum til vinstri. Ég stoppa og spyr þegar eitthvað er óljóst.`);
 
       // Build questions
       const questions = [];
@@ -856,18 +843,13 @@ async function handleFile(file) {
         if (kg >= 1000) questions.push({ type: "malmar-new-efnis", lysing, kg });
       }
 
-      state.pendingQuestions = questions;
-      if (questions.length === 0) {
-        botSay(`Flokkun tilbúin — engar vafasamar færslur. Ýttu á <b>Hlaða niður xlsx</b>.`);
-        finishMalmarPipeline();
-      } else {
-        botSay(`Ég hef <b>${questions.length}</b> ${questions.length === 1 ? "spurningu" : "spurningar"} áður en við lokum þessu.`);
-        askNextMalmarQuestion();
-      }
+      // Live view: walk through the calculation on screen, asking each question when it comes up
+      state.pendingQuestions = [];
+      liveRunMalmar({ questions, fileTotal: total });
       return;
     }
 
-    botSay(`Las <b>${state.rows.length}</b> færslur fyrir <b>${MONTH_NAMES[month-1]} ${year}</b>, samtals <b>${fmt(total)} kg</b>. Flokka núna…`);
+    botSay(`Las <b>${state.rows.length}</b> færslur fyrir <b>${MONTH_NAMES[month-1]} ${year}</b>, samtals <b>${fmt(total)} kg</b>. Fylgstu með útreikningnum til vinstri. Ég stoppa og spyr þegar eitthvað er óljóst.`);
 
     // Suspicious entries: huge weights
     const suspicious = state.rows
@@ -878,20 +860,15 @@ async function handleFile(file) {
     const questions = [];
     suspicious.forEach(s => questions.push({ type: "suspicious", idx: s.idx, row: s.r }));
     built.questions.forEach(q => questions.push(q));
-    state.pendingQuestions = questions;
     state.unknownDecisions = built.unknownDecisions;
     state.knownDecisions = built.knownDecisions || {};
     state.mergeDecisions = built.mergeDecisions || {};
     state.excludedIndices = new Set();
     state.perRow = built.perRow;
 
-    if (questions.length === 0) {
-      botSay(`Engar vafasamar færslur. Flokkun tilbúin.`);
-      finishPipeline();
-    } else {
-      botSay(`Ég hef <b>${questions.length}</b> ${questions.length === 1 ? "spurningu" : "spurningar"} áður en við lokum þessu.`);
-      askNextQuestion();
-    }
+    // Live view: walk through the calculation on screen, asking each question when it comes up
+    state.pendingQuestions = [];
+    liveRunStandard({ questions, fileTotal: total });
   } catch (err) {
     console.error(err);
     botSay(`Villa við að lesa skrána: <code>${err.message}</code>`);
@@ -903,7 +880,11 @@ function askNextQuestion() {
     finishPipeline();
     return;
   }
-  const q = state.pendingQuestions.shift();
+  askQuestion(state.pendingQuestions.shift(), askNextQuestion);
+}
+
+// Asks one question in the chat and calls next() once answered.
+function askQuestion(q, next) {
 
   if (q.type === "suspicious") {
     const r = q.row;
@@ -912,10 +893,10 @@ function askNextQuestion() {
       `Óvenju stór færsla <code>${r.faersla}</code> (${d}): <b>${r.efnis}</b> → <b>${r.flutn}</b>, <b>${fmt(r.thyngd)} kg</b>. Taka með eða sleppa (líklega villa)?`
     );
     askChoices([
-      { label: "Taka með", variant: "primary", onPick: () => askNextQuestion() },
+      { label: "Taka með", variant: "primary", onPick: () => next() },
       { label: "Sleppa", variant: "danger", onPick: () => {
           state.excludedIndices.add(q.idx);
-          askNextQuestion();
+          next();
         }
       },
     ]);
@@ -928,12 +909,12 @@ function askNextQuestion() {
           state.unknownDecisions[q.efnis] = "own";
           state.mapping[normKey(q.efnis)] = { bucket: q.efnis, group: "fura" };
           saveMapping();
-          askNextQuestion();
+          next();
         }
       },
       { label: "Setja í Einka", onPick: () => {
           state.unknownDecisions[q.efnis] = "einka";
-          askNextQuestion();
+          next();
         }
       },
     ]);
@@ -949,19 +930,19 @@ function askNextQuestion() {
           state.mergeDecisions[q.efnis] = q.match.bucket;
           state.mapping[normKey(q.efnis)] = { bucket: q.match.bucket, group: "fura" };
           saveMapping();
-          askNextQuestion();
+          next();
         }
       },
       { label: "Eigin bakki", onPick: () => {
           state.unknownDecisions[q.efnis] = "own";
           state.mapping[normKey(q.efnis)] = { bucket: q.efnis, group: "fura" };
           saveMapping();
-          askNextQuestion();
+          next();
         }
       },
       { label: "Setja í Einka", onPick: () => {
           state.unknownDecisions[q.efnis] = "einka";
-          askNextQuestion();
+          next();
         }
       },
     ]);
@@ -972,12 +953,12 @@ function askNextQuestion() {
     askChoices([
       { label: "Halda bakka", variant: "primary", onPick: () => {
           state.knownDecisions[q.efnis] = "own";
-          askNextQuestion();
+          next();
         }
       },
       { label: "Setja í Einka", onPick: () => {
           state.knownDecisions[q.efnis] = "einka";
-          askNextQuestion();
+          next();
         }
       },
     ]);
@@ -1903,6 +1884,7 @@ function resetAll() {
   el.bucketsPreview.classList.add("hidden");
   el.downloadArea.classList.add("hidden");
   el.dropZone.classList.remove("loaded");
+  liveReset();
   el.chatMessages.innerHTML = "";
   const cfg = activeConfig();
   botSay(`<b>${cfg.name}</b>. Dragðu Yfirlit-skjalið inn hér til vinstri svo við getum skoðað það saman.`);
